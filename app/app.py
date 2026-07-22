@@ -1,236 +1,452 @@
-from pathlib import Path
-import pandas as pd
-import joblib
-import streamlit as st
+"""
+Cybersecurity SOC Dashboard
+Main Streamlit Application
+"""
 
-# --------------------------------------------------
-# Page Configuration
-# --------------------------------------------------
+import streamlit as st
+import pandas as pd
+
+from streamlit_autorefresh import st_autorefresh
+
+# -------------------------------
+# Local Modules
+# -------------------------------
+
+from config import (
+    APP_TITLE,
+    APP_SUBTITLE,
+    DEMO_DATASET,
+    REFRESH_INTERVAL
+)
+
+from styles import load_css
+
+from utils import validate_dataset
+
+from predict import predict_dataframe
+
+from streaming import (
+    initialize_stream,
+    start_stream,
+    pause_stream,
+    resume_stream,
+    reset_stream,
+    stream_next_batch,
+    get_live_results,
+    stream_status
+)
+
+from filters import (
+    sidebar_filters,
+    apply_filters,
+    search_user
+)
+
+from charts import (
+    risk_gauge,
+    attack_distribution,
+    device_chart,
+    browser_chart,
+    login_method_chart,
+    location_chart,
+    threat_histogram,
+    timeline,
+    hourly_activity
+)
+
+from reports import (
+    executive_summary,
+    download_csv,
+    download_excel,
+    high_risk_report,
+    report_statistics
+)
+
+# ======================================
+# INITIALIZE
+# ======================================
 
 st.set_page_config(
-    page_title="CYBERSECURITY - Account Access Anomaly Triage",
+    page_title="Cybersecurity SOC Dashboard",
     page_icon="🔐",
     layout="wide"
 )
 
-# --------------------------------------------------
-# Sidebar
-# --------------------------------------------------
+load_css()
 
-st.sidebar.title("🔐 Project Information")
+initialize_stream()
 
-st.sidebar.markdown("""
-### CYBERSECURITY
-**Account Access Anomaly Triage**
+# ======================================
+# HEADER
+# ======================================
 
-Machine Learning model to identify login events that may require investigation.
+st.title(APP_TITLE)
 
-### Model
-- Logistic Regression
-- Scikit-learn Pipeline
+st.caption(APP_SUBTITLE)
 
-### Dataset
-Authentication & Authorization Failures Dataset
+# ======================================
+# SIDEBAR
+# ======================================
 
-### Developer
-Swara Ankaram
+st.sidebar.title("🔐 SOC Dashboard")
 
----
-This application is intended for educational purposes.
-""")
+page = st.sidebar.radio(
 
-# --------------------------------------------------
-# Title
-# --------------------------------------------------
+    "Navigation",
 
-st.title("🔐 CYBERSECURITY - Account Access Anomaly Triage")
+    [
 
-st.markdown(
-    "Upload authentication log data to identify login events that may require investigation."
+        "🏠 Dashboard",
+
+        "📊 Analytics",
+
+        "🚨 Live Monitoring",
+
+        "📄 Reports",
+
+        "ℹ About"
+
+    ]
+
 )
 
-# --------------------------------------------------
-# Load Model
-# --------------------------------------------------
+mode = st.sidebar.radio(
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+    "Data Source",
 
-MODEL_PATH = BASE_DIR / "models" / "anomaly_model.pkl"
+    [
 
-try:
-    model = joblib.load(MODEL_PATH)
-    st.success("✅ Model loaded successfully!")
-except Exception as e:
-    st.error(f"Unable to load model: {e}")
+        "Upload CSV",
+
+        "Live Demo"
+
+    ]
+
+)
+
+# ======================================
+# LOAD DATA
+# ======================================
+
+data = None
+
+if mode == "Upload CSV":
+
+    uploaded = st.file_uploader(
+
+        "Upload Authentication CSV",
+
+        type=["csv"]
+
+    )
+
+    if uploaded is not None:
+
+        data = pd.read_csv(uploaded)
+
+else:
+
+    data = pd.read_csv(DEMO_DATASET)
+
+# ======================================
+# STOP IF NO DATA
+# ======================================
+
+if data is None:
+
+    st.info("Upload a dataset to continue.")
+
     st.stop()
 
-# --------------------------------------------------
-# Upload CSV
-# --------------------------------------------------
+# ======================================
+# VALIDATE
+# ======================================
 
-uploaded_file = st.file_uploader(
-    "📂 Upload Authentication Log CSV",
-    type=["csv"],
-    help="Upload the authentication log dataset in CSV format."
-)
+missing = validate_dataset(data)
 
-if uploaded_file is not None:
+if len(missing) > 0:
 
-    df = pd.read_csv(uploaded_file)
+    st.error("Dataset validation failed.")
 
-    # --------------------------------------------------
-    # Validate Columns
-    # --------------------------------------------------
+    st.write(missing)
 
-    required_columns = [
-        "timestamp",
-        "user_id",
-        "username",
-        "ip_address",
-        "device_type",
-        "os_type",
-        "browser",
-        "location",
-        "login_method",
-        "success",
-        "failure_reason",
-        "auth_type",
-        "account_status",
-        "failed_attempts",
-        "mfa_enabled",
-        "token_expired",
-        "session_duration",
-        "password_age_days",
-        "role",
-        "privilege_level",
-        "blocked",
-        "error_code",
-        "system_component"
-    ]
+    st.stop()
 
-    missing = [col for col in required_columns if col not in df.columns]
+# ======================================
+# LIVE MODE
+# ======================================
 
-    if missing:
-        st.error("❌ Invalid dataset!")
-        st.write("Missing columns:")
-        st.write(missing)
-        st.stop()
-
-    # --------------------------------------------------
-    # Show Uploaded Data
-    # --------------------------------------------------
-
-    st.subheader("Uploaded Dataset")
-    st.dataframe(df.head(), use_container_width=True)
-
-    # --------------------------------------------------
-    # Remove Target (if present)
-    # --------------------------------------------------
-
-    if "suspicious_activity" in df.columns:
-        df = df.drop(columns=["suspicious_activity"])
-
-    # --------------------------------------------------
-    # Remove Identifier Columns
-    # --------------------------------------------------
-
-    identifier_columns = [
-        "user_id",
-        "username",
-        "ip_address"
-    ]
-
-    df = df.drop(columns=identifier_columns, errors="ignore")
-
-    # --------------------------------------------------
-    # Feature Engineering
-    # --------------------------------------------------
-
-    df["timestamp"] = pd.to_datetime(df["timestamp"])
-
-    df["hour"] = df["timestamp"].dt.hour
-    df["day"] = df["timestamp"].dt.day
-    df["month"] = df["timestamp"].dt.month
-    df["weekday"] = df["timestamp"].dt.weekday
-
-    df = df.drop(columns=["timestamp"])
-
-    # --------------------------------------------------
-    # Prediction
-    # --------------------------------------------------
-
-    with st.spinner("Running anomaly detection..."):
-        predictions = model.predict(df)
-        probabilities = model.predict_proba(df)[:, 1]
-
-    # --------------------------------------------------
-    # Results
-    # --------------------------------------------------
-
-    results = df.copy()
-
-    results["Prediction"] = predictions
-    results["Suspicious Probability"] = probabilities.round(4)
-
-    # --------------------------------------------------
-    # Summary
-    # --------------------------------------------------
-
-    st.subheader("Prediction Summary")
+if mode == "Live Demo":
 
     c1, c2, c3 = st.columns(3)
 
-    c1.metric("Total Events", len(results))
-    c2.metric("Suspicious", int(results["Prediction"].sum()))
-    c3.metric("Normal", len(results) - int(results["Prediction"].sum()))
+    if c1.button("▶ Start"):
 
-    # --------------------------------------------------
-    # Charts
-    # --------------------------------------------------
+        start_stream()
 
-    st.subheader("Prediction Distribution")
-    st.bar_chart(results["Prediction"].value_counts())
+    if c2.button("⏸ Pause"):
 
-    st.subheader("Suspicious Probability")
-    st.line_chart(results["Suspicious Probability"])
+        pause_stream()
 
-    # --------------------------------------------------
-    # Results Table
-    # --------------------------------------------------
+    if c3.button("🔄 Reset"):
 
-    st.subheader("Prediction Results")
+        reset_stream()
 
-    st.dataframe(
+    status = stream_status(data)
+
+    st.progress(
+
+        status["processed"] /
+
+        len(data)
+
+    )
+
+    if status["running"]:
+
+        st_autorefresh(
+
+            interval=REFRESH_INTERVAL,
+
+            key="soc_refresh"
+
+        )
+
+        stream_next_batch(data)
+
+    results = get_live_results()
+
+else:
+
+    results = predict_dataframe(data)
+
+# ======================================
+# FILTERS
+# ======================================
+
+if len(results) > 0:
+
+    filters = sidebar_filters(results)
+
+    results = apply_filters(
+
         results,
-        use_container_width=True,
-        height=500
+
+        filters
+
     )
 
-    # --------------------------------------------------
-    # Download Predictions
-    # --------------------------------------------------
+    results = search_user(results)
 
-    csv = results.to_csv(index=False).encode("utf-8")
+# ==========================================================
+# DASHBOARD PAGE
+# ==========================================================
 
-    st.download_button(
-        label="📥 Download Predictions",
-        data=csv,
-        file_name="predictions.csv",
-        mime="text/csv"
-    )
+if page == "🏠 Dashboard":
 
-# --------------------------------------------------
-# Limitation Notice
-# --------------------------------------------------
+    st.subheader("📊 Security Overview")
 
-st.warning("""
-### ⚠ Limitation Notice
+    if results.empty:
+        st.warning("No data available.")
+    else:
 
-This machine learning model is intended only as a decision-support tool.
+        col1, col2 = st.columns(2)
 
-It should assist cybersecurity analysts rather than replace human investigation.
+        with col1:
+            st.plotly_chart(
+                risk_gauge(results),
+                use_container_width=True
+            )
 
-The model was trained on a synthetic authentication dataset and may not fully represent real-world enterprise environments.
+        with col2:
+            st.plotly_chart(
+                attack_distribution(results),
+                use_container_width=True
+            )
 
-Predictions should always be reviewed by qualified security personnel before taking action.
+        report_statistics(results)
+
+        st.divider()
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            st.plotly_chart(
+                threat_histogram(results),
+                use_container_width=True
+            )
+
+        with col2:
+            chart = hourly_activity(results)
+
+            if chart is not None:
+                st.plotly_chart(
+                    chart,
+                    use_container_width=True
+                )
+
+# ==========================================================
+# ANALYTICS PAGE
+# ==========================================================
+
+elif page == "📊 Analytics":
+
+    st.subheader("📈 Authentication Analytics")
+
+    if results.empty:
+        st.warning("No data available.")
+    else:
+
+        c1, c2 = st.columns(2)
+
+        with c1:
+            st.plotly_chart(
+                device_chart(results),
+                use_container_width=True
+            )
+
+        with c2:
+            st.plotly_chart(
+                browser_chart(results),
+                use_container_width=True
+            )
+
+        c3, c4 = st.columns(2)
+
+        with c3:
+            st.plotly_chart(
+                login_method_chart(results),
+                use_container_width=True
+            )
+
+        with c4:
+            st.plotly_chart(
+                location_chart(results),
+                use_container_width=True
+            )
+
+        st.plotly_chart(
+            timeline(results),
+            use_container_width=True
+        )
+
+# ==========================================================
+# LIVE MONITORING
+# ==========================================================
+
+elif page == "🚨 Live Monitoring":
+
+    st.subheader("🚨 Security Operations Center")
+
+    if results.empty:
+
+        st.info("Monitoring has not started.")
+
+    else:
+
+        st.success("🟢 Monitoring Active")
+
+        high_risk_report(results)
+
+        st.subheader("📋 Recent Events")
+
+        st.dataframe(
+            results.tail(50),
+            use_container_width=True,
+            height=500
+        )
+
+# ==========================================================
+# REPORTS
+# ==========================================================
+
+elif page == "📄 Reports":
+
+    st.subheader("📄 Security Reports")
+
+    if results.empty:
+
+        st.warning("No data available.")
+
+    else:
+
+        executive_summary(results)
+
+        st.divider()
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            download_csv(results)
+
+        with col2:
+            download_excel(results)
+
+        st.divider()
+
+        st.subheader("Complete Prediction Results")
+
+        st.dataframe(
+            results,
+            use_container_width=True,
+            height=500
+        )
+
+# ==========================================================
+# ABOUT
+# ==========================================================
+
+elif page == "ℹ About":
+
+    st.title("🔐 Cybersecurity SOC Dashboard")
+
+    st.markdown("""
+## Account Access Anomaly Triage
+
+This application uses a Machine Learning model to identify
+potentially suspicious authentication events from
+authentication log data.
+
+---
+
+### Features
+
+- Upload authentication log CSV
+- Live Demo Mode
+- ML-based anomaly detection
+- Interactive Dashboard
+- Risk Analysis
+- Executive Reports
+- Download Predictions
+
+---
+
+### Machine Learning
+
+- Logistic Regression
+- Scikit-Learn Pipeline
+
+---
+
+### Dataset
+
+Authentication & Authorization Failures Dataset
+
+---
+
+### Developer
+
+**Swara Ankaram**
+
+MindForgeAI Internship 2026
 """)
+
+# ==========================================================
+# FOOTER
+# ==========================================================
+
+st.divider()
+
+st.caption(
+    "© 2026 Swara Ankaram | Cybersecurity Account Access Anomaly Triage Dashboard"
+)
