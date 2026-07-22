@@ -1,0 +1,26 @@
+Column_Name,Data_Type,Description,Example_Value,Role,Sensitive,Preprocessing_Required
+timestamp,Datetime,Date and time when the authentication event occurred,2026-07-20 14:35:10,Feature,No,Convert to datetime and extract useful time-based features
+user_id,String,Unique identifier assigned to the user,U10234,Identifier,Yes,Remove before model training
+username,String,Username associated with the login event,john_doe,Identifier,Yes,Remove before model training
+ip_address,String,IP address used during authentication,192.168.1.15,Identifier,Yes,Remove or anonymize before training
+device_type,Categorical,Type of device used for authentication,Laptop,Feature,No,One-Hot Encoding
+os_type,Categorical,Operating system of the device,Windows,Feature,No,One-Hot Encoding
+browser,Categorical,Web browser used during login,Chrome,Feature,No,One-Hot Encoding
+location,Categorical,Geographical location of the login,New York,Feature,No,One-Hot Encoding
+login_method,Categorical,Method used for login,Password,Feature,No,One-Hot Encoding
+success,Boolean,Indicates whether authentication was successful,True,Feature,No,Convert to binary
+failure_reason,Categorical,Reason for failed authentication,Invalid Password,Feature,No,Fill missing values and encode
+auth_type,Categorical,Authentication mechanism used,MFA,Feature,No,One-Hot Encoding
+account_status,Categorical,Current status of the account,Active,Feature,No,One-Hot Encoding
+failed_attempts,Integer,Number of failed login attempts before the current event,3,Feature,No,Check for outliers
+mfa_enabled,Boolean,Whether Multi-Factor Authentication is enabled,True,Feature,No,Convert to binary
+token_expired,Boolean,Indicates whether the authentication token has expired,False,Feature,No,Convert to binary
+session_duration,Float,Duration of authenticated session in minutes,18.5,Feature,No,Scale if required
+password_age_days,Integer,Age of the user's password in days,45,Feature,No,Scale if required
+role,Categorical,Role assigned to the authenticated user,Employee,Feature,No,One-Hot Encoding
+privilege_level,Categorical,Privilege level of the user,Admin,Feature,No,Ordinal or Label Encoding
+suspicious_activity,Boolean,Indicates whether suspicious activity was detected,True,Target,No,Target Variable
+threat_level,Categorical,Severity of detected threat,High,Feature,No,Label Encoding
+blocked,Boolean,Indicates whether authentication was blocked,False,Feature,No,Convert to binary
+error_code,Categorical,System-generated authentication error code,AUTH_401,Feature,No,Label Encoding
+system_component,Categorical,System component generating the authentication event,Authentication Service,Feature,No,One-Hot Encoding
